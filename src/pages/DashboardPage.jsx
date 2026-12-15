@@ -5,15 +5,29 @@ import toast from "react-hot-toast";
 import { API_BASE_URL } from "../config";
 
 function DashboardPage() {
+  const getLocalDateString = (date) => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+
+    return `${year}-${month}-${day}`;
+  };
+
+  const today = getLocalDateString(new Date());
+
+  const [selectedDate, setSelectedDate] = useState(today);
   const [dashboard, setDashboard] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  const fetchDashboard = async () => {
+  const fetchDashboard = async (date = selectedDate) => {
     try {
       setLoading(true);
 
       const response = await axios.get(
-        `${API_BASE_URL}/dashboard`
+        `${API_BASE_URL}/dashboard`,
+        {
+          params: { date },
+        }
       );
 
       setDashboard(response.data);
@@ -26,8 +40,19 @@ function DashboardPage() {
   };
 
   useEffect(() => {
-    fetchDashboard();
-  }, []);
+    fetchDashboard(selectedDate);
+  }, [selectedDate]);
+
+  const changeDate = (days) => {
+    const currentDate = new Date(`${selectedDate}T00:00:00`);
+    currentDate.setDate(currentDate.getDate() + days);
+
+    const newDate = getLocalDateString(currentDate);
+
+    if (newDate <= today) {
+      setSelectedDate(newDate);
+    }
+  };
 
   const formatDate = (date) => {
     if (!date) return "-";
@@ -37,6 +62,18 @@ function DashboardPage() {
       {
         day: "numeric",
         month: "short",
+      }
+    );
+  };
+
+  const formatFullDate = (date) => {
+    return new Date(`${date}T00:00:00`).toLocaleDateString(
+      "en-IN",
+      {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
       }
     );
   };
@@ -71,9 +108,11 @@ function DashboardPage() {
       description: "Currently active",
     },
     {
-      title: "Today's Check-ins",
+      title: "Check-ins",
       value: dashboard?.todayCheckins ?? 0,
-      description: "Actual attendance",
+      description: selectedDate === today
+        ? "Today's actual attendance"
+        : `Attendance on ${formatDate(selectedDate)}`,
     },
     {
       title: "Low-Credit Members",
@@ -101,7 +140,7 @@ function DashboardPage() {
           </h2>
 
           <button
-            onClick={fetchDashboard}
+            onClick={() => fetchDashboard(selectedDate)}
             className="mt-5 rounded-xl bg-black px-6 py-3 font-bold text-white hover:bg-zinc-800"
           >
             Try Again
@@ -131,7 +170,7 @@ function DashboardPage() {
         </div>
 
         <button
-          onClick={fetchDashboard}
+          onClick={() => fetchDashboard(selectedDate)}
           className="rounded-xl border-2 border-black bg-black px-5 py-3 text-sm font-bold text-white transition hover:bg-zinc-800"
         >
           ↻ Refresh
@@ -229,16 +268,18 @@ function DashboardPage() {
         </div>
       </div>
 
-      {/* Today's Check-ins */}
+      {/* Daily Check-ins */}
       <div className="mb-8 overflow-hidden rounded-2xl border-2 border-black bg-white shadow-md">
+
+        {/* Section Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-black px-6 py-5">
           <div>
             <h2 className="text-xl font-black text-black">
-              Today's Check-ins
+              Daily Check-ins
             </h2>
 
             <p className="mt-1 text-sm text-black/60">
-              Members who attended today
+              Members who attended on the selected date
             </p>
           </div>
 
@@ -247,6 +288,63 @@ function DashboardPage() {
           </span>
         </div>
 
+        {/* Date Navigation */}
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 bg-zinc-50 px-6 py-4">
+
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => changeDate(-1)}
+              className="flex h-10 w-10 items-center justify-center rounded-xl border-2 border-black bg-white text-xl font-black text-black transition hover:bg-yellow-400"
+              title="Previous day"
+            >
+              ‹
+            </button>
+
+            <div className="min-w-0 text-center">
+              <p className="text-sm font-black text-black">
+                {selectedDate === today ? "Today" : "Selected Date"}
+              </p>
+
+              <p className="text-xs font-medium text-black/60">
+                {formatFullDate(selectedDate)}
+              </p>
+            </div>
+
+            <button
+              onClick={() => changeDate(1)}
+              disabled={selectedDate >= today}
+              className="flex h-10 w-10 items-center justify-center rounded-xl border-2 border-black bg-white text-xl font-black text-black transition hover:bg-yellow-400 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-white"
+              title="Next day"
+            >
+              ›
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="date"
+              value={selectedDate}
+              max={today}
+              onChange={(e) => {
+                if (e.target.value && e.target.value <= today) {
+                  setSelectedDate(e.target.value);
+                }
+              }}
+              className="rounded-xl border-2 border-black bg-white px-3 py-2 text-sm font-bold text-black outline-none focus:ring-2 focus:ring-yellow-400"
+            />
+
+            {selectedDate !== today && (
+              <button
+                onClick={() => setSelectedDate(today)}
+                className="rounded-xl bg-black px-4 py-2 text-sm font-bold text-white transition hover:bg-zinc-800"
+              >
+                Today
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Check-in Table */}
         {dashboard.todayCheckinsList?.length > 0 ? (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[550px] text-left">
@@ -307,7 +405,7 @@ function DashboardPage() {
         ) : (
           <div className="px-6 py-12 text-center">
             <p className="font-bold text-black/60">
-              No check-ins recorded today.
+              No check-ins recorded on this date.
             </p>
           </div>
         )}
