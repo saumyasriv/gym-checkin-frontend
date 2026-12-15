@@ -7,19 +7,33 @@ import { API_BASE_URL } from "../config";
 import troopGym from "../assets/troop-gym.jpg";
 import logo from "../assets/troop-logo-white.png";
 
+
 function getNextExpiryLabel(member) {
+  const today = new Date();
+  const todayString = [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, "0"),
+    String(today.getDate()).padStart(2, "0"),
+  ].join("-");
+
   const memberships = (member.memberships || [])
-    .filter(
-      (membership) =>
+    .filter((membership) => {
+      const expiryDate = membership.expiryDate
+        ? String(membership.expiryDate).slice(0, 10)
+        : "";
+
+      return (
         Number(membership.remainingCredits) > 0 &&
         !membership.paused &&
         !membership.expiryRemoved &&
-        membership.expiryDate
-    )
+        expiryDate &&
+        expiryDate >= todayString
+      );
+    })
     .sort((a, b) =>
-      String(a.expiryDate).slice(0, 10).localeCompare(
-        String(b.expiryDate).slice(0, 10)
-      )
+      String(a.expiryDate)
+        .slice(0, 10)
+        .localeCompare(String(b.expiryDate).slice(0, 10))
     );
 
   if (memberships.length === 0) {
