@@ -18,10 +18,15 @@ function DashboardPage() {
   const [selectedDate, setSelectedDate] = useState(today);
   const [dashboard, setDashboard] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [dailyLoading, setDailyLoading] = useState(false);
 
-  const fetchDashboard = async (date = selectedDate) => {
+  const fetchDashboard = async (date = selectedDate, initialLoad = false) => {
     try {
-      setLoading(true);
+      if (initialLoad) {
+        setLoading(true);
+      } else {
+        setDailyLoading(true);
+      }
 
       const response = await axios.get(
         `${API_BASE_URL}/dashboard`,
@@ -30,17 +35,28 @@ function DashboardPage() {
         }
       );
 
-      setDashboard(response.data);
+      setDashboard((previousDashboard) => {
+        if (initialLoad || !previousDashboard) {
+          return response.data;
+        }
+
+        return {
+          ...previousDashboard,
+          todayCheckins: response.data.todayCheckins,
+          todayCheckinsList: response.data.todayCheckinsList,
+        };
+      });
     } catch (error) {
       console.error("Dashboard loading error:", error);
       toast.error("Unable to load dashboard data");
     } finally {
       setLoading(false);
+      setDailyLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchDashboard(selectedDate);
+    fetchDashboard(selectedDate, !dashboard);
   }, [selectedDate]);
 
   const changeDate = (days) => {
@@ -110,9 +126,10 @@ function DashboardPage() {
     {
       title: "Check-ins",
       value: dashboard?.todayCheckins ?? 0,
-      description: selectedDate === today
-        ? "Today's actual attendance"
-        : `Attendance on ${formatDate(selectedDate)}`,
+      description:
+        selectedDate === today
+          ? "Today's actual attendance"
+          : `Attendance on ${formatDate(selectedDate)}`,
     },
     {
       title: "Low-Credit Members",
@@ -140,7 +157,7 @@ function DashboardPage() {
           </h2>
 
           <button
-            onClick={() => fetchDashboard(selectedDate)}
+            onClick={() => fetchDashboard(selectedDate, true)}
             className="mt-5 rounded-xl bg-black px-6 py-3 font-bold text-white hover:bg-zinc-800"
           >
             Try Again
@@ -170,7 +187,7 @@ function DashboardPage() {
         </div>
 
         <button
-          onClick={() => fetchDashboard(selectedDate)}
+          onClick={() => fetchDashboard(selectedDate, !dashboard)}
           className="rounded-xl border-2 border-black bg-black px-5 py-3 text-sm font-bold text-white transition hover:bg-zinc-800"
         >
           ↻ Refresh
@@ -284,7 +301,7 @@ function DashboardPage() {
           </div>
 
           <span className="rounded-lg bg-yellow-400 px-4 py-2 text-sm font-black text-black">
-            {dashboard.todayCheckins} CHECK-INS
+            {dailyLoading ? "..." : dashboard.todayCheckins} CHECK-INS
           </span>
         </div>
 
@@ -345,7 +362,13 @@ function DashboardPage() {
         </div>
 
         {/* Check-in Table */}
-        {dashboard.todayCheckinsList?.length > 0 ? (
+        {dailyLoading ? (
+          <div className="px-6 py-12 text-center">
+            <p className="font-bold text-black/60">
+              Loading check-ins...
+            </p>
+          </div>
+        ) : dashboard.todayCheckinsList?.length > 0 ? (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[550px] text-left">
               <thead className="bg-zinc-100">
