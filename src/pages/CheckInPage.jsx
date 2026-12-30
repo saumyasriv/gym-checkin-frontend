@@ -65,6 +65,7 @@ function CheckInPage() {
   const [pendingCheckins, setPendingCheckins] = useState({});
 
   const checkinInProgressRef = useRef(new Set());
+  const displayTimerRef = useRef(null);
 
   const classTimings = [
     "6:00 AM",
@@ -78,6 +79,12 @@ function CheckInPage() {
   useEffect(() => {
     fetchAllMembers();
     fetchActiveCooldowns();
+
+    return () => {
+      if (displayTimerRef.current) {
+        clearTimeout(displayTimerRef.current);
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -207,12 +214,30 @@ function CheckInPage() {
       if (type === "CHECKIN") {
         toast.success("Checked in!");
 
-        // Reload after successful check-in.
-        // The backend retains the cooldown, so the member
-        // will remain disabled when the page loads again.
-        setTimeout(() => {
-          window.location.reload();
-        }, 500);
+        // Refresh member data so the updated credits appear immediately.
+        await fetchAllMembers();
+
+        // Keep the member's check-in button disabled for the existing
+        // one-minute cooldown without reloading the page.
+        setCooldowns((current) => ({
+          ...current,
+          [memberId]: Date.now() + 60 * 1000,
+        }));
+
+        // Keep the searched member card visible for 15 seconds.
+        // Restart the timer if another successful check-in happens.
+        if (displayTimerRef.current) {
+          clearTimeout(displayTimerRef.current);
+        }
+
+        const searchAtCheckin = query;
+
+        displayTimerRef.current = setTimeout(() => {
+          setQuery((currentQuery) =>
+            currentQuery === searchAtCheckin ? "" : currentQuery
+          );
+          displayTimerRef.current = null;
+        }, 15000);
 
         return;
       } else {
