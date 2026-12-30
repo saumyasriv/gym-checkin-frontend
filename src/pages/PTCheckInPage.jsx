@@ -14,7 +14,7 @@ function PTCheckInPage() {
   const [allMembers, setAllMembers] = useState([]);
   const [members, setMembers] = useState([]);
   const [selectedTimes, setSelectedTimes] = useState({});
-  const [cooldowns, setCooldowns] = useState({});
+  const [checkedInTimings, setCheckedInTimings] = useState({});
   const [pendingCheckins, setPendingCheckins] = useState({});
 
   // Prevent duplicate clicks before React re-renders.
@@ -58,7 +58,7 @@ function PTCheckInPage() {
 
   useEffect(() => {
     fetchAllMembers();
-    fetchActiveCooldowns();
+    fetchTodayCheckins();
   }, []);
 
   useEffect(() => {
@@ -78,40 +78,6 @@ function PTCheckInPage() {
     );
   }, [query, allMembers]);
 
-  // Automatically remove expired cooldowns.
-  // No countdown is displayed.
-  useEffect(() => {
-    const timers = [];
-
-    Object.entries(cooldowns).forEach(([memberId, expiryTime]) => {
-      const remainingTime = expiryTime - Date.now();
-
-      if (remainingTime <= 0) {
-        setCooldowns((current) => {
-          if (!current[memberId]) return current;
-
-          const updated = { ...current };
-          delete updated[memberId];
-          return updated;
-        });
-      } else {
-        const timer = setTimeout(() => {
-          setCooldowns((current) => {
-            const updated = { ...current };
-            delete updated[memberId];
-            return updated;
-          });
-        }, remainingTime);
-
-        timers.push(timer);
-      }
-    });
-
-    return () => {
-      timers.forEach(clearTimeout);
-    };
-  }, [cooldowns]);
-
   const fetchAllMembers = async () => {
     try {
       const response = await axios.get(`${API_BASE_URL}/members`);
@@ -122,32 +88,12 @@ function PTCheckInPage() {
     }
   };
 
-  const fetchActiveCooldowns = async () => {
+  const fetchTodayCheckins = async () => {
     try {
-      const response = await axios.get(
-        `${API_BASE_URL}/checkins/cooldowns`
-      );
-
-      const activeCooldowns = {};
-
-      Object.entries(response.data || {}).forEach(
-        ([memberId, checkinTime]) => {
-          // Backend timestamps are in Asia/Kolkata.
-          const checkinTimestamp = new Date(
-            `${checkinTime}+05:30`
-          ).getTime();
-
-          const expiryTime = checkinTimestamp + 1 * 60 * 1000;
-
-          if (expiryTime > Date.now()) {
-            activeCooldowns[memberId] = expiryTime;
-          }
-        }
-      );
-
-      setCooldowns(activeCooldowns);
+      const response = await axios.get(`${API_BASE_URL}/checkins/today`);
+      setCheckedInTimings(response.data || {});
     } catch (error) {
-      console.error("Failed to fetch active cooldowns:", error);
+      console.error("Failed to fetch today's check-ins:", error);
     }
   };
 
@@ -179,10 +125,7 @@ function PTCheckInPage() {
   const processAttendance = async (memberId, type) => {
     // Silently ignore repeated check-in clicks.
     if (type === "CHECKIN") {
-      if (
-        cooldowns[memberId] ||
-        checkinInProgressRef.current.has(memberId)
-      ) {
+      if (checkinInProgressRef.current.has(memberId)) {
         return;
       }
     }
@@ -226,12 +169,11 @@ function PTCheckInPage() {
       if (type === "CHECKIN") {
         toast.success("Checked in!");
 
-        // Reload after successful PT check-in.
-        // Backend cooldown remains active after the reload.
-        setTimeout(() => {
-          window.location.reload();
-        }, 500);
-
+        setCheckedInTimings((current) => ({
+          ...current,
+          [memberId]: [...(current[memberId] || []), selectedTime],
+        }));
+        await fetchAllMembers();
         return;
       } else {
         toast.success("No show marked!");
@@ -265,7 +207,7 @@ function PTCheckInPage() {
       if (error.response?.status === 409) {
         // Another request already checked this member in.
         // Refresh cooldown information without showing an error.
-        await fetchActiveCooldowns();
+        await fetchTodayCheckins();
       } else if (message === "Credits expired") {
         toast.error("Credits expired!");
       } else if (message === "Membership is paused") {
@@ -302,7 +244,7 @@ function PTCheckInPage() {
         current.filter((member) => member.id !== memberId)
       );
 
-      setCooldowns((current) => {
+      setCheckedInTimings((current) => {
         const updated = { ...current };
         delete updated[memberId];
         return updated;
@@ -482,12 +424,11 @@ function PTCheckInPage() {
                 const selectedTime = selectedTimes[member.id] || "";
                 const usable = hasUsableMembership(member);
                 const paused = hasPausedMembershipOnly(member);
-                const isCoolingDown = Boolean(cooldowns[member.id]);
-                const isCheckinPending = Boolean(
-                  pendingCheckins[member.id]
+                const isCheckinPending = Boolean(pendingCheckins[member.id]);
+                const isCheckedIn = Boolean(
+                  selectedTime && (checkedInTimings[member.id] || []).includes(selectedTime)
                 );
-                const isCheckedIn = isCoolingDown || isCheckinPending;
-                const disabled = !usable || isCheckedIn;
+                const disabled = !usable || isCheckinPending;
 
                 const credits = Number(member.totalRemainingCredits ?? 0);
                 const expiryLabel = getNextExpiryLabel(member);
@@ -574,7 +515,7 @@ function PTCheckInPage() {
                             className="h-14 w-full min-w-0 rounded-xl border-2 border-[#D6D6D0] bg-white px-3 text-base font-semibold outline-none focus:border-[#171717] focus:ring-2 focus:ring-[#FFC800] disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             <option value="">
-                              {isCoolingDown
+                              {isCheckedIn
                                 ? "Checked In"
                                 : isCheckinPending
                                   ? "Please Wait"
@@ -598,6 +539,7 @@ function PTCheckInPage() {
                             disabled={
                               disabled ||
                               !selectedTime ||
+                              isCheckedIn ||
                               isCheckinPending
                             }
                             onClick={() =>
@@ -605,14 +547,14 @@ function PTCheckInPage() {
                             }
                             className="h-14 min-w-[120px] flex-1 rounded-xl border-2 border-[#171717] bg-[#FFC800] px-4 text-xs font-black uppercase tracking-wider text-[#171717] transition hover:bg-[#FFD633] disabled:cursor-not-allowed disabled:border-[#E6E6E1] disabled:bg-[#F0F0EC] disabled:text-[#AAAAAA] sm:flex-none"
                           >
-                            {isCoolingDown
+                            {isCheckedIn
                               ? "Checked In"
                               : isCheckinPending
                                 ? "Please Wait"
                                 : "Check In"}
                           </button>
 
-                          {isAdmin && !isCheckedIn && (
+                          {isAdmin && !isCheckinPending && (
                             <>
                               <button
                                 type="button"

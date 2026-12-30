@@ -61,7 +61,7 @@ function CheckInPage() {
   const [allMembers, setAllMembers] = useState([]);
   const [members, setMembers] = useState([]);
   const [selectedClassTimes, setSelectedClassTimes] = useState({});
-  const [cooldowns, setCooldowns] = useState({});
+  const [checkedInTimings, setCheckedInTimings] = useState({});
   const [pendingCheckins, setPendingCheckins] = useState({});
 
   const checkinInProgressRef = useRef(new Set());
@@ -78,7 +78,7 @@ function CheckInPage() {
 
   useEffect(() => {
     fetchAllMembers();
-    fetchActiveCooldowns();
+    fetchTodayCheckins();
 
     return () => {
       if (displayTimerRef.current) {
@@ -104,39 +104,6 @@ function CheckInPage() {
     );
   }, [query, allMembers]);
 
-  // Automatically remove expired cooldowns.
-  useEffect(() => {
-    const timers = [];
-
-    Object.entries(cooldowns).forEach(([memberId, expiryTime]) => {
-      const remainingTime = expiryTime - Date.now();
-
-      if (remainingTime <= 0) {
-        setCooldowns((current) => {
-          if (!current[memberId]) return current;
-
-          const updated = { ...current };
-          delete updated[memberId];
-          return updated;
-        });
-      } else {
-        const timer = setTimeout(() => {
-          setCooldowns((current) => {
-            const updated = { ...current };
-            delete updated[memberId];
-            return updated;
-          });
-        }, remainingTime);
-
-        timers.push(timer);
-      }
-    });
-
-    return () => {
-      timers.forEach(clearTimeout);
-    };
-  }, [cooldowns]);
-
   const fetchAllMembers = async () => {
     try {
       const response = await axios.get(`${API_BASE_URL}/members`);
@@ -147,41 +114,19 @@ function CheckInPage() {
     }
   };
 
-  const fetchActiveCooldowns = async () => {
+  const fetchTodayCheckins = async () => {
     try {
-      const response = await axios.get(
-        `${API_BASE_URL}/checkins/cooldowns`
-      );
-
-      const activeCooldowns = {};
-
-      Object.entries(response.data || {}).forEach(
-        ([memberId, checkinTime]) => {
-          const checkinTimestamp = new Date(
-            `${checkinTime}+05:30`
-          ).getTime();
-
-          const expiryTime = checkinTimestamp + 1 * 60 * 1000;
-
-          if (expiryTime > Date.now()) {
-            activeCooldowns[memberId] = expiryTime;
-          }
-        }
-      );
-
-      setCooldowns(activeCooldowns);
+      const response = await axios.get(`${API_BASE_URL}/checkins/today`);
+      setCheckedInTimings(response.data || {});
     } catch (error) {
-      console.error("Failed to fetch active cooldowns:", error);
+      console.error("Failed to fetch today's check-ins:", error);
     }
   };
 
   const processAttendance = async (memberId, type) => {
     // Silently ignore repeated check-in clicks.
     if (type === "CHECKIN") {
-      if (
-        cooldowns[memberId] ||
-        checkinInProgressRef.current.has(memberId)
-      ) {
+      if (checkinInProgressRef.current.has(memberId)) {
         return;
       }
     }
@@ -217,11 +162,9 @@ function CheckInPage() {
         // Refresh member data so the updated credits appear immediately.
         await fetchAllMembers();
 
-        // Keep the member's check-in button disabled for the existing
-        // one-minute cooldown without reloading the page.
-        setCooldowns((current) => ({
+        setCheckedInTimings((current) => ({
           ...current,
-          [memberId]: Date.now() + 60 * 1000,
+          [memberId]: [...(current[memberId] || []), classTiming],
         }));
 
         // Keep the searched member card visible for 15 seconds.
@@ -264,7 +207,7 @@ function CheckInPage() {
       const message = error.response?.data;
 
       if (error.response?.status === 409) {
-        await fetchActiveCooldowns();
+        await fetchTodayCheckins();
       } else if (message === "Credits expired") {
         toast.error("Credits expired!");
       } else if (message === "Membership is paused") {
@@ -301,7 +244,7 @@ function CheckInPage() {
         current.filter((member) => member.id !== memberId)
       );
 
-      setCooldowns((current) => {
+      setCheckedInTimings((current) => {
         const updated = { ...current };
         delete updated[memberId];
         return updated;
@@ -478,10 +421,11 @@ function CheckInPage() {
               {members.map((member) => {
                 const credits = Number(member.totalRemainingCredits ?? 0);
                 const expiryLabel = getNextExpiryLabel(member);
-                const isCoolingDown = Boolean(cooldowns[member.id]);
-                const isCheckinPending = Boolean(
-                  pendingCheckins[member.id]
+                const selectedTime = selectedClassTimes[member.id] || "";
+                const isCheckedIn = Boolean(
+                  selectedTime && (checkedInTimings[member.id] || []).includes(selectedTime)
                 );
+                const isCheckinPending = Boolean(pendingCheckins[member.id]);
 
                 return (
                   <div
@@ -563,7 +507,7 @@ function CheckInPage() {
                           type="button"
                           disabled={
                             !selectedClassTimes[member.id] ||
-                            isCoolingDown ||
+                            isCheckedIn ||
                             isCheckinPending
                           }
                           onClick={() =>
@@ -571,7 +515,7 @@ function CheckInPage() {
                           }
                           className="h-14 min-w-[120px] rounded-xl border-2 border-[#171717] bg-[#FFC800] px-4 text-xs font-black uppercase tracking-wider text-[#171717] transition hover:bg-[#FFD633] active:translate-y-0.5 disabled:cursor-not-allowed disabled:border-[#E0E0DB] disabled:bg-[#EEEEEA] disabled:text-[#AAAAAA] sm:flex-none"
                         >
-                          {isCoolingDown
+                          {isCheckedIn
                             ? "Checked In"
                             : isCheckinPending
                               ? "Please Wait"
